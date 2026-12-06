@@ -10,7 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/tae0604/font-pocket/releases/latest"><strong>Download</strong></a> ·
+  <a href="https://github.com/tae0604/font-pocket/releases/latest"><strong>Windows download</strong></a> ·
+  <a href="https://github.com/tae0604/font-pocket/releases/tag/macos-v0.3.1"><strong>macOS preview</strong></a> ·
   <a href="#getting-started">Getting started</a> ·
   <a href="#why-i-built-it">Why I built it</a> ·
   <a href="https://github.com/tae0604/font-pocket/issues">Feedback</a> ·
