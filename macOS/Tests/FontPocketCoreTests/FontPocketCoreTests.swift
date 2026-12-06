@@ -58,8 +58,14 @@ final class FontPocketCoreTests: XCTestCase {
                     ?? choices.first { $0.name.lowercased().contains("ttf") } ?? first
                 let download = try await FontDownloads.download(preferred, into: root.appendingPathComponent("Downloads"))
                 let importer = try FontImporter(workspace: root.appendingPathComponent(UUID().uuidString))
-                let faces = try await importer.read([download])
-                XCTAssertFalse(faces.isEmpty, input)
+                // The Pretendard desktop package also includes webfonts. The
+                // app supplies the WebKit codec, which the Core test target
+                // doesn't link. Verify the desktop faces in the same package.
+                let imported = try await importer.readReport([download])
+                XCTAssertFalse(imported.faces.isEmpty, input)
+                XCTAssertTrue(imported.failures.allSatisfy { message in
+                    input.contains("/694") && [".woff:",".woff2:"].contains(where:{message.localizedCaseInsensitiveContains($0)})
+                }, imported.failures.prefix(6).joined(separator:"\n"))
             } catch { XCTFail("\(input): \(error.localizedDescription)") }
         }
     }
