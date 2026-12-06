@@ -1,0 +1,69 @@
+name: Publish verified Font Pocket macOS 0.3.1
+on:
+  push:
+    branches: ['codex/macos-release-0.3.1']
+    paths: ['.github/workflows/macos-publish-0.3.1.yml']
+permissions: {}
+concurrency: publish-font-pocket-macos-0.3.1
+jobs:
+  publish:
+    if: github.repository == 'tae0604/font-pocket'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_RUN: '47631522953'
+      VERIFIED_SHA: '5e626831ed44e14a642958bb2308267dfe73ad6e'
+      TAG: 'macos-v0.3.1'
+    steps:
+      - name: Confirm the exact build and all three jobs passed
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$RELEASE_RUN" \
+            --jq '.workflow_id, .head_sha, .conclusion, .event' > build.txt
+          mapfile -t build < build.txt
+          workflow_id="$(gh api "repos/$GH_REPO/actions/workflows/macos-build.yml" --jq '.id')"
+          test "${build[0]}" = "$workflow_id"
+          test "${build[1]}" = "$VERIFIED_SHA"
+          test "${build[2]}" = success
+          test "${build[3]}" = push
+          gh api "repos/$GH_REPO/actions/runs/$RELEASE_RUN/jobs" --jq '.jobs[] | "\(.name) \(.conclusion)"' > jobs.txt
+          for name in build compatibility intel; do grep -Fx "$name success" jobs.txt; done
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.RELEASE_RUN }}
+          name: FontPocket-macOS-0.3.1-universal
+          path: verified
+      - name: Publish the tested installers and checksums
+        run: |
+          set -euo pipefail
+          cd verified
+          prefix=FontPocket-macOS-0.3.1-universal
+          sha256sum -c "$prefix.zip.sha256" "$prefix.dmg.sha256"
+          gh release create "$TAG" "$prefix.dmg" "$prefix.dmg.sha256" "$prefix.zip" "$prefix.zip.sha256" \
+            --target "$VERIFIED_SHA" --latest=false --prerelease --title "Font Pocket for macOS 0.3.1 (Preview)" --notes-file - <<'NOTES'
+          Font Pocket for macOS downloads fonts from links and manages installed fonts. This universal preview runs on Apple Silicon and Intel. macOS 26 uses native Liquid Glass.
+
+          Download the DMG, open it in Finder, and move **Font Pocket.app** to Applications. A ZIP and SHA-256 checksums are also available.
+
+          This build uses an ad-hoc signature. Apple Developer ID signing and notarization are pending. Gatekeeper may block the downloaded app. Preview builds are updated through this page.
+
+          - Fixed restoring inactive font versions and handling failures in batch downloads.
+          - Fixed the Noonnu links for Pretendard and SUIT using official creator downloads.
+          - Improved update status in Settings, empty lists, and VoiceOver labels.
+          - Verified the ZIP, mounted DMG and native execution on Apple Silicon and Intel in [GitHub Actions](https://github.com/tae0604/font-pocket/actions/runs/47631522953).
+
+          ---
+
+          Apple Silicon과 Intel 맥에서 실행되는 유니버설 사전 릴리스입니다. DMG를 Finder에서 열고 **Font Pocket.app**을 응용 프로그램 폴더로 옮기세요. ZIP과 SHA-256 체크섬도 제공합니다.
+
+          비활성 폰트 복원, 일괄 다운로드 오류 처리, 프리텐다드·SUIT 눈누 링크를 수정했습니다. 설정의 업데이트 상태, 빈 목록 안내와 VoiceOver 레이블도 개선했습니다.
+
+          Apple Developer ID 서명과 공증은 아직 진행되지 않았습니다. Gatekeeper가 다운로드한 앱의 실행을 막을 수 있습니다. 사전 릴리스 업데이트는 이 페이지에서 수동으로 받으세요.
+          NOTES
+          gh release view "$TAG" --json url,isDraft,isPrerelease,assets
