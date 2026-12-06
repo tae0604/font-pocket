@@ -1,4 +1,4 @@
-# Windows → macOS feature map (0.3.0)
+# Windows → macOS feature map (0.3.1)
 
 This map follows the local Windows 3.1.18 usage guide and actual manager/download action menus. UI placement follows macOS conventions.
 

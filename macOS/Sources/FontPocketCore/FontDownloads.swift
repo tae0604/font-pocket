@@ -7,10 +7,10 @@ private final class HTTPTransfer: NSObject, URLSessionDataDelegate, @unchecked S
     private var data = Data()
     private let maximum: Int
     private var failure: Error?
-    private var continuation: CheckedContinuation<Data, Error>?
+    private var continuation: CheckedContinuation<(Data,URL), Error>?
     private var session: URLSession?
     init(maximum: Int) { self.maximum = maximum }
-    func start(_ url: URL, continuation: CheckedContinuation<Data, Error>) {
+    func start(_ url: URL, continuation: CheckedContinuation<(Data,URL), Error>) {
         lock.lock(); defer { lock.unlock() }
         if wasCancelled { continuation.resume(throwing: CancellationError()); return }
         self.continuation = continuation
@@ -34,7 +34,8 @@ private final class HTTPTransfer: NSObject, URLSessionDataDelegate, @unchecked S
     }
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(request.url?.scheme?.lowercased() == "https" ? request : nil)
+        guard let url=request.url, HTTPClient.validHTTPS(url) else { completionHandler(nil); return }
+        completionHandler(request)
     }
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive chunk: Data) {
         guard data.count + chunk.count <= maximum else {
@@ -47,13 +48,21 @@ private final class HTTPTransfer: NSObject, URLSessionDataDelegate, @unchecked S
         defer { session.finishTasksAndInvalidate(); self.session = nil }
         if cancelled { continuation?.resume(throwing: CancellationError()) }
         else if let error = failure ?? error { continuation?.resume(throwing: error) }
-        else { continuation?.resume(returning: data) }
+        else if let url=task.response?.url { continuation?.resume(returning:(data,url)) }
+        else { continuation?.resume(throwing:PocketError("The server returned no response URL.")) }
     }
 }
 
 public enum HTTPClient {
     public static func get(_ url: URL, maximum: Int = 4*1024*1024) async throws -> Data {
-        guard url.scheme?.lowercased() == "https", url.host != nil, url.user == nil, url.password == nil else {
+        let result=try await fetch(url,maximum:maximum)
+        return result.0
+    }
+    fileprivate static func validHTTPS(_ url:URL) -> Bool {
+        url.scheme?.lowercased()=="https" && url.host?.isEmpty==false && url.user==nil && url.password==nil
+    }
+    fileprivate static func fetch(_ url:URL,maximum:Int=4*1024*1024) async throws -> (Data,URL) {
+        guard validHTTPS(url) else {
             throw PocketError("Use an HTTPS font download address.")
         }
         let transfer = HTTPTransfer(maximum: maximum)
@@ -67,9 +76,10 @@ public enum HTTPClient {
 public enum FontDownloads {
     private actor PageBudget{var pages=Set<URL>();func take(_ url:URL)->Bool{guard pages.count<12,!pages.contains(url) else{return false};pages.insert(url);return true}}
     public static func relatedPages(_ url:URL) async throws->[DownloadCandidate]{
-        let html=String(decoding:try await HTTPClient.get(url),as:UTF8.self)
+        let (data,base)=try await HTTPClient.fetch(url)
+        let html=String(decoding:data,as:UTF8.self)
         var seen=Set<URL>()
-        return links(in:html,base:url).filter{pair in
+        return links(in:html,base:base).filter{pair in
             guard pair.0 != url,seen.insert(pair.0).inserted else{return false}
             let label=(pair.1+" "+pair.0.path).lowercased()
             return label.contains("download") || label.contains("다운로드") || label.contains("font") || label.contains("서체") || label.contains("글꼴")
@@ -88,13 +98,29 @@ public enum FontDownloads {
         let text = cleaned as NSString
         return regex.matches(in: cleaned, range: NSRange(location: 0, length: text.length)).compactMap { match in
             let raw = text.substring(with: match.range(at: 1)).replacingOccurrences(of: "&amp;", with: "&")
-            guard let url = URL(string: raw, relativeTo: base)?.absoluteURL, url.scheme?.lowercased() == "https" else { return nil }
+            guard let url = URL(string: raw, relativeTo: base)?.absoluteURL, HTTPClient.validHTTPS(url) else { return nil }
             let label = text.substring(with: match.range(at: 2)).replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
                 .replacingOccurrences(of: "&amp;", with: "&").trimmingCharacters(in: .whitespacesAndNewlines)
             return (url, label)
         }
     }
     public static func resolve(_ url: URL) async throws -> [DownloadCandidate] {
+        // These requested Noonnu listings use an outbound redirect. Published
+        // creator links keep those listings usable when the redirect requires a browser.
+        let components=url.pathComponents.filter { $0 != "/" }
+        if ["noonnu.cc","www.noonnu.cc"].contains(url.host?.lowercased() ?? ""),
+           components.count==2,components[0]=="font_page" {
+            switch components[1] {
+            case "694":
+                return [DownloadCandidate(url:URL(string:"https://github.com/orioncactus/pretendard/releases/download/v1.3.9/Pretendard-1.3.9.zip")!,name:"Pretendard · TTF / OTF ZIP")]
+            case "845":
+                return ["ttf","otf","Variable-ttf"].map { format in
+                    let name="SUIT-"+format+".zip"
+                    return DownloadCandidate(url:URL(string:"https://github.com/sun-typeface/SUIT/releases/download/v2.0.5/"+name)!,name:name)
+                }
+            default:break
+            }
+        }
         if let family = googleFamily(url) {
             for section in ["ofl", "apache", "ufl"] {
                 // Raw METADATA.pb avoids the public GitHub REST API's shared-IP
@@ -148,9 +174,9 @@ public enum FontDownloads {
                     .map { DownloadCandidate(url: $0.browser_download_url, name: $0.name) }
             }
         }
-        let data = try await HTTPClient.get(url)
+        let (data,base) = try await HTTPClient.fetch(url)
         guard let html = String(data: data, encoding: .utf8) else { throw PocketError("Cannot read the download page.") }
-        let anchors = links(in: html, base: url)
+        let anchors = links(in: html, base: base)
         // Prefer the creator's actual desktop packages, not Noonnu's CSS/webfont previews.
         let direct = anchors.filter { allowed.contains($0.0.pathExtension.lowercased()) }
         if !direct.isEmpty {
@@ -161,7 +187,10 @@ public enum FontDownloads {
             let text = pair.1.lowercased()
             return text.contains("다운로드") || text.contains("download") || pair.0.host == "github.com" && pair.0.path.contains("/releases")
         }
-        if url.host == "noonnu.cc" { next = next.filter { $0.0.host != "noonnu.cc" } }
+        if base.host == "noonnu.cc" {
+            let outbound=base.path.hasSuffix("/go") ? base.path:base.path+"/go"
+            next = next.filter { $0.0.host != "noonnu.cc" || $0.0.path==outbound }
+        }
         var visited = visited; visited.insert(url)
         for (candidate, _) in next.prefix(5) {
             do {

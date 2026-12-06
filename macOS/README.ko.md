@@ -1,4 +1,4 @@
-# Font Pocket 맥 버전 — 0.3.0
+# Font Pocket 맥 버전 — 0.3.1
 
 [English](README.md) · [윈도우 기능 대응표](FEATURE_PARITY.md)
 
@@ -6,9 +6,9 @@ macOS 13 Ventura 이상용 네이티브 SwiftUI 앱입니다. Apple Silicon과 I
 
 ## 열기
 
-성공한 **Build Font Pocket for macOS** 작업의 **Artifacts**에서 **FontPocket-macOS-0.3.0-universal**을 내려받으세요. Finder에서 안쪽 ZIP까지 풀어 **Font Pocket.app**을 여세요. 채팅이나 편집기에서 ZIP 미리보기를 여는 것은 앱 실행과 다릅니다.
+DMG 또는 ZIP을 내려받은 뒤 Finder에서 열고 **Font Pocket.app**을 응용 프로그램 폴더로 옮기세요. [macOS 0.3.1 배포 페이지](https://github.com/tae0604/font-pocket/releases/tag/macos-v0.3.1)
 
-현재 개발 빌드는 ad-hoc 코드 서명 상태이며 Apple Developer ID 서명·공증은 아직 받지 않았습니다.
+이 사전 릴리스는 ad-hoc 서명 상태입니다. 내려받은 앱을 열 때 macOS Gatekeeper가 실행을 막을 수 있습니다. 새 사전 릴리스는 배포 페이지에서 수동으로 받으세요.
 
 ## 기능
 
@@ -50,4 +50,4 @@ macOS 26 이상에서는 Apple의 실제 Liquid Glass API와 기본 사이드바
 Windows 레지스트리·기본 폰트 설정은 Core Text·Finder·서체 관리자로 대응합니다. 환경 ZIP 형식은 플랫폼별이며 Windows 환경 백업과 직접 교환되지 않습니다. 일반 폰트 ZIP은 양쪽에서 가져올 수 있습니다. 인앱 업데이트에는 공식 macOS ZIP과 해당 SHA-256 파일이 함께 게시되어야 합니다.
 
 
-[0.3.0 release notes](RELEASE_NOTES.md) · [Signing and release procedure](RELEASING.md)
+[수정 내역](RELEASE_NOTES.md) · [서명과 배포 절차](RELEASING.md)

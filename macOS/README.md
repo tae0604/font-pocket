@@ -1,4 +1,4 @@
-# Font Pocket for macOS — 0.3.0
+# Font Pocket for macOS — 0.3.1
 
 [한국어](README.ko.md) · [Windows → macOS feature map](FEATURE_PARITY.md)
 
@@ -8,9 +8,9 @@ Native SwiftUI font downloader and manager for macOS 13 Ventura and later. The u
 
 Open the DMG and drag **Font Pocket.app** to **Applications**, or use the ZIP.
 
-Download a successful **Build Font Pocket for macOS** artifact from the **codex/macos-native** branch. Extract the artifact, then extract **FontPocket-macOS-0.3.0-universal.zip** in Finder and open **Font Pocket.app**. ZIP preview inside a chat/editor does not launch an app.
+Download the universal DMG or ZIP from the [macOS 0.3.1 release page](https://github.com/tae0604/font-pocket/releases/tag/macos-v0.3.1). In Finder, open the DMG or extract the ZIP, then move **Font Pocket.app** to **Applications**.
 
-This development build has an ad-hoc code signature. Apple Developer ID signing and notarization have not been performed.
+This prerelease uses an ad-hoc signature. macOS Gatekeeper may block opening a download. Use manual downloads from the release page for newer prerelease builds.
 
 ## Included
 
@@ -54,4 +54,4 @@ Downloads/ZIPs: 1 GB compressed, 2 GB expanded, 10,000 entries. Native fonts: 51
 Windows registry/associations are replaced by Core Text, Finder and Font Book. Environment ZIP formats are platform-specific; ordinary font ZIPs can be imported on both platforms. In-app updates require an official macOS ZIP and matching SHA-256 sidecar. Font redistribution still depends on the creator's license.
 
 
-[0.3.0 release notes](RELEASE_NOTES.md) · [Signing and release procedure](RELEASING.md)
+[Release notes](RELEASE_NOTES.md) · [Signing and release procedure](RELEASING.md)

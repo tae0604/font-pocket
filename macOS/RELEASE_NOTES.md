@@ -1,4 +1,12 @@
-# Font Pocket for macOS 0.3.0
+# Font Pocket for macOS 0.3.1
+
+- Restore disabled versions even when another version of the same style is active.
+- Continue downloading selected files when an individual download fails. Apply format preferences consistently to files and collections.
+- Show update progress, results, and errors in Settings. In-app replacement requires a notarized Developer ID build signed by the current app's team.
+- Clarify empty lists and disabled actions. Label preview controls for VoiceOver and show dates in the activity log.
+- Check the extracted ZIP, mounted DMG, and native execution in the macOS build workflow.
+
+## 0.3.0
 
 This release candidate was audited against the current Windows 3.1.18 usage guide and action menus. Native macOS controls and Apple Liquid Glass remain in place.
 
