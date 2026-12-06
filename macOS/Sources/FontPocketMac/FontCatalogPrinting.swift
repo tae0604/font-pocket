@@ -19,6 +19,9 @@ import FontPocketCore
 @MainActor enum FontPrinting{
     static func makeView(_ faces:[FontFace],text:String,characters:Bool=false,layout:String="list",sizes:[Double]=[12,18,28,40],pageSize:NSSize=NSSize(width:540,height:720))throws->FontCatalogPrintView{
         guard !faces.isEmpty else{throw PocketError("Select fonts to print.")}
+        guard characters || !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else {
+            throw PocketError("Enter preview text before printing a font sample.")
+        }
         let columns=characters ? 3:layout=="two" ? 2:layout=="grid" ? 3:1
         let width=(pageSize.width-20*CGFloat(columns-1))/CGFloat(columns)
         var items:[FontCatalogPrintView.Item]=[],page=0,column=0,y:CGFloat=0

@@ -18,7 +18,6 @@ struct LibraryToolsView:View{
     @State private var printMode="sample"
     @State private var catalogDetail:FontFace?
     @State private var inspection=""
-    @State private var update=""
     @State private var comparison:[FontFace]=[]
     @State private var compare=false
     @State private var allVersions=false
@@ -34,7 +33,7 @@ struct LibraryToolsView:View{
                 .init(id:"versions",label:model.t("버전","Versions")),
                 .init(id:"catalog",label:model.t("전체 견본","Catalog")),
                 .init(id:"inspect",label:model.t("검사","Inspect")),
-                .init(id:"backup",label:model.t("백업·업데이트","Backup / update"))
+                .init(id:"backup",label:model.t("백업·복원","Backup / restore"))
             ],selection:$model.toolsTab)
             Group {
                 switch model.toolsTab {
@@ -113,8 +112,6 @@ struct LibraryToolsView:View{
     private var backup:some View{VStack(alignment:.leading,spacing:18){
         Button(model.t("환경 백업","Back up environment")){model.profileBackup()};Button(model.t("환경 복원","Restore environment")){model.profileRestore()};Button(model.t("삭제 폰트 복원","Restore removed fonts")){model.restoreDeleted()}
         Divider();Button(model.t("서체 관리자 열기","Open Font Book")){NSWorkspace.shared.open(URL(fileURLWithPath:"/System/Applications/Font Book.app"))}
-        Button(model.t("업데이트 확인","Check for updates")){model.perform(model.t("업데이트 확인 중…","Checking updates…")){update=try await MacUpdates.check()}}
-        Text(update).textSelection(.enabled);Spacer()
-        Button(model.t("업데이트 다운로드·설치","Download and install update")){model.perform(model.t("업데이트 처리 중…","Updating…")){try await MacUpdates.installLatest()}}
+        Spacer()
     }.padding().disabled(model.busy)}
 }

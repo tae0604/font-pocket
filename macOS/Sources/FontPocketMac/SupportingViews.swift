@@ -26,16 +26,18 @@ struct PreviewPane<Actions: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(face?.title ?? model.t("폰트를 선택하면 미리 볼 수 있어요.", "Select a font to preview it.")).fontWeight(.semibold)
+                Text(face?.title ?? model.t("폰트를 선택하면 미리 볼 수 있어요.", "Select a font to preview it.")).fontWeight(.semibold).lineLimit(2)
                 Spacer()
                 GlassActions { HStack(spacing: 8) { actions() }.pocketGlassButton() }
             }
             HStack(alignment: .top) {
                 TextEditor(text: $model.previewText).font(.system(size: 12)).frame(height: 40).padding(5)
+                    .accessibilityLabel(model.t("미리보기 문구","Preview text"))
                     .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.secondary.opacity(0.2)))
                 VStack(alignment: .trailing, spacing: 4) {
                     Text("\(Int(model.previewSize)) pt").font(.caption).foregroundStyle(.secondary)
-                    Stepper("", value: $model.previewSize, in: 10...120, step: 2).labelsHidden()
+                    Stepper(model.t("글자 크기","Font size"), value: $model.previewSize, in: 10...120, step: 2).labelsHidden()
+                        .accessibilityValue("\(Int(model.previewSize)) pt")
                 }.frame(width: 70)
             }
             ScrollViewReader { proxy in
@@ -79,15 +81,16 @@ struct InstallView: View {
                 Toggle("TTC",isOn:$model.includeTTC)
                 Button(model.t("파일·ZIP·폴더 추가", "Add files, ZIP or folder")) { model.openFiles() }.disabled(model.busy)
                 Spacer()
-            }
+            }.disabled(model.busy)
             HStack{
                 Picker(model.t("종류","Kind"),selection:$model.importKind){Text(model.t("전체","All")).tag("all");Text(model.t("고정","Static")).tag("static");Text(model.t("가변","Variable")).tag("variable")}.frame(width:190)
                 Button(model.t("전체 선택", "Select all")) { model.checked = Set(model.queue.map(\.id)) }.disabled(model.busy)
                 Button(model.t("선택 해제", "Clear checks")) { model.checked = [] }.disabled(model.busy)
                 Spacer()
-                Button(model.t("선택 제거","Remove selected")){let ids=model.queueSelection;model.queue.removeAll{ids.contains($0.id)};model.checked.subtract(ids);model.queueSelection=[]}.disabled(model.busy || model.queueSelection.isEmpty)
-                Button(model.t("대기열 비우기", "Clear queue")) { model.queue = []; model.checked = []; model.queueSelection = [] }.disabled(model.busy)
+                Button(model.t("선택 제거","Remove selected")){model.removeQueue(model.queueSelection)}.disabled(model.busy || model.queueSelection.isEmpty)
+                Button(model.t("대기열 비우기", "Clear queue")) { model.removeQueue(Set(model.queue.map(\.id))) }.disabled(model.busy || model.queue.isEmpty)
             }
+            .disabled(model.busy)
             Table(model.queue, selection: $model.queueSelection) {
                 TableColumn("") { face in
                     Toggle("", isOn: Binding(get: { model.checked.contains(face.id) }, set: { model.checkQueue(face,checked:$0) }))
@@ -96,6 +99,11 @@ struct InstallView: View {
                 TableColumn(model.t("글꼴 · 스타일", "Font · style"), value: \.title).width(min: 220, ideal: 380)
                 TableColumn(model.t("형식", "Format"), value: \.format).width(60)
                 TableColumn(model.t("크기", "Size")) { face in Text(ByteCountFormatter.string(fromByteCount: face.bytes, countStyle: .file)) }.width(80)
+            }.overlay {
+                if model.queue.isEmpty && !model.busy {
+                    Text(model.t("폰트 파일을 끌어오거나 링크를 입력하세요.", "Drop font files here or enter links above."))
+                        .foregroundStyle(.secondary).allowsHitTesting(false)
+                }
             }.contextMenu(forSelectionType:String.self) { ids in
                 let faces=model.queue.filter { ids.contains($0.id) }
                 Button(model.t("상세 정보", "Details")) { model.queueSelection=ids;details=true }.disabled(faces.isEmpty)
@@ -177,7 +185,7 @@ struct ComparisonView: View {
                 Spacer(); Button(model.t("닫기", "Done")) { dismiss() }.keyboardShortcut(.cancelAction)
             }
             TextField(model.t("미리보기 문구", "Preview text"), text: $model.previewText).textFieldStyle(.roundedBorder)
-            Slider(value: $model.previewSize, in: 12...96) { Text(model.t("글자 크기", "Font size")) }
+            Slider(value: $model.previewSize, in: 10...120, step:2) { Text(model.t("글자 크기", "Font size")) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     ForEach(faces) { face in
@@ -197,7 +205,7 @@ struct ActivityView: View {
     var body: some View {
         List(model.activity) { item in
             HStack(alignment: .top, spacing: 16) {
-                Text(item.date, style: .time).monospacedDigit().foregroundStyle(.secondary)
+                Text(item.date.formatted(date:.abbreviated,time:.shortened)).monospacedDigit().foregroundStyle(.secondary)
                 Text(item.message).textSelection(.enabled)
             }.padding(.vertical, 6)
         }.overlay {
@@ -224,20 +232,27 @@ struct SettingsView: View {
                 }
                 Section {
                     Button(model.t("업데이트 확인", "Check for updates")) {
-                        model.perform(model.t("업데이트 확인 중…","Checking updates…")) { model.updateStatus=try await MacUpdates.check() }
+                        model.perform(model.t("업데이트 확인 중…","Checking updates…")) { await model.checkForUpdates() }
                     }.disabled(model.busy)
-                    Button(model.t("업데이트 다운로드·설치", "Download and install update")) {
-                        model.perform(model.t("업데이트 처리 중…","Updating…")) { try await MacUpdates.installLatest() }
-                    }.disabled(model.busy)
-                    Text(model.updateStatus).font(.caption).textSelection(.enabled)
+                    if model.updateAvailable {
+                        Button(model.t("업데이트 다운로드·설치", "Download and install update")) {
+                            model.perform(model.t("업데이트 처리 중…","Updating…")) { try await MacUpdates.installLatest(model:model) }
+                        }.disabled(model.busy)
+                    }
+                    if !model.updateStatus.isEmpty { Text(model.updateStatus).font(.caption).textSelection(.enabled) }
                     Link(model.t("공식 배포 페이지", "Official releases"), destination: URL(string: "https://github.com/tae0604/font-pocket/releases")!)
-                    Text("Font Pocket for macOS · 0.3.0").font(.caption).foregroundStyle(.secondary)
+                    Text("Font Pocket for macOS · \(MacUpdates.currentVersion)").font(.caption).foregroundStyle(.secondary)
                 }
             }.formStyle(.grouped)
             HStack {
+                if model.busy { TaskControls() }
                 Spacer()
                 Button(model.t("닫기", "Done")) { dismiss() }.pocketGlassButton().keyboardShortcut(.cancelAction)
             }
-        }.padding(22)
+        }.padding(22).frame(width:520,height:510)
+        .alert(model.t("작업을 완료하지 못했습니다", "Could not complete the task"),
+               isPresented:Binding(get:{model.error != nil},set:{if !$0 { model.error=nil }})) {
+            Button(model.t("확인","OK")) { model.error=nil }
+        } message: { Text(model.error ?? "") }
     }
 }

@@ -36,16 +36,30 @@ jobs:
         run: swift test
       - name: Build Apple Silicon and Intel app
         run: bash macOS/build.sh
-      - name: Launch native app and render Korean and English windows
+      - name: Verify release packages and launch the extracted ZIP on Apple Silicon
         env:
           FONTPOCKET_MAC_TEST_ROOT: ${{ runner.temp }}/FontPocket-Smoke
           FONTPOCKET_MAC_SMOKE_OUTPUT: ${{ github.workspace }}/macOS/dist/screenshots
         timeout-minutes: 5
-        run: '"macOS/dist/Font Pocket.app/Contents/MacOS/FontPocket" --smoke-test'
-      - name: Upload macOS preview
+        run: |
+          set -euo pipefail
+          (cd macOS/dist && shasum -a 256 -c ./*.sha256)
+          stage="$(mktemp -d)"
+          mount="$stage/image"
+          mkdir "$mount"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" macOS/dist/*.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          test "$(readlink "$mount/Applications")" = /Applications
+          codesign --verify --deep --strict "$mount/Font Pocket.app"
+          ditto -x -k macOS/dist/*.zip "$stage/zip"
+          app="$stage/zip/Font Pocket.app"
+          codesign --verify --deep --strict "$app"
+          cmp "$app/Contents/MacOS/FontPocket" "$mount/Font Pocket.app/Contents/MacOS/FontPocket"
+          "$app/Contents/MacOS/FontPocket" --smoke-test
+      - name: Upload verified packages and screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: FontPocket-macOS-0.3.0-universal
+          name: FontPocket-macOS-0.3.1-universal
           path: |
             macOS/dist/*.zip
             macOS/dist/*.dmg
@@ -53,6 +67,28 @@ jobs:
             macOS/dist/screenshots/*.png
           if-no-files-found: error
           retention-days: 14
-      - name: Export public preview for visual review
+      - name: Export settings screens for visual review
         if: github.ref == 'refs/heads/codex/macos-native'
-        run: python3 macOS/export-review.py
+        run: python3 macOS/export-review.py macOS/dist/screenshots/settings*.png macOS/dist/screenshots/install-ko.png macOS/dist/screenshots/characters-dark-ko.png macOS/dist/screenshots/backup-dark-ko.png
+  intel:
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: FontPocket-macOS-0.3.1-universal
+          path: release-files
+      - name: Launch the verified Intel slice on macOS 15
+        env:
+          FONTPOCKET_TEST_FONT: ${{ github.workspace }}/outputs/FontPocket/Brand/Fonts/Pretendard-SemiBold.ttf
+          FONTPOCKET_MAC_TEST_ROOT: ${{ runner.temp }}/FontPocket-Smoke
+          FONTPOCKET_MAC_SMOKE_OUTPUT: ${{ runner.temp }}/FontPocket-Screens
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          stage="$(mktemp -d)"
+          ditto -x -k release-files/*.zip "$stage"
+          codesign --verify --deep --strict "$stage/Font Pocket.app"
+          "$stage/Font Pocket.app/Contents/MacOS/FontPocket" --smoke-test

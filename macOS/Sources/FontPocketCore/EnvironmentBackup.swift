@@ -56,19 +56,27 @@ public enum EnvironmentBackup{
         }
         let total=validated.count+versionFiles.count
         var completed=0
+        var savedPersonal=false
+        func savePersonalIfNeeded() async throws {
+            guard !savedPersonal else { return }
+            try await personal.mergeRestored(restoredPersonal)
+            savedPersonal=true
+        }
         progress?(WorkProgress(.restoring,completed:completed,total:total))
         for (record,file,faces) in validated{
             try Task.checkCancellation()
             _ = try await vault.capture(file)
-            if active.isDisjoint(with:faces.map(\.postScript)) {
+            // An inactive version can coexist with a registered face of the
+            // same name. Only active installation needs conflict protection.
+            if !record.enabled || active.isDisjoint(with:faces.map(\.postScript)) {
                 _ = try await repository.install(file,enabled:record.enabled)
                 if await repository.managedState(record.hash) == .enabled{active.formUnion(faces.map(\.postScript))}
             }
-            try await personal.mergeRestored(restoredPersonal)
+            try await savePersonalIfNeeded()
             completed+=1;progress?(WorkProgress(.restoring,completed:completed,total:total))
         }
-        for file in versionFiles{try Task.checkCancellation();_ = try await vault.capture(file);try await personal.mergeRestored(restoredPersonal);completed+=1;progress?(WorkProgress(.restoring,completed:completed,total:total))}
-        try await personal.mergeRestored(restoredPersonal)
+        for file in versionFiles{try Task.checkCancellation();_ = try await vault.capture(file);try await savePersonalIfNeeded();completed+=1;progress?(WorkProgress(.restoring,completed:completed,total:total))}
+        try await savePersonalIfNeeded()
         progress?(WorkProgress(.complete,completed:total,total:total))
     }
 }

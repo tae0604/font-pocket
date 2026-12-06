@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=0.3.0
+VERSION=0.3.1
 OUT="$PWD/dist"
 APP="$OUT/Font Pocket.app"
 swift build -c release --arch arm64 --arch x86_64
@@ -11,7 +11,9 @@ cp "$BIN/FontPocket" "$APP/Contents/MacOS/FontPocket"
 find "$BIN" -maxdepth 1 -name '*.bundle' -exec cp -R '{}' "$APP/Contents/Resources/" \;
 cp Sources/FontPocketMac/Resources/FontPocket-logo.png "$APP/Contents/Resources/FontPocket-logo.png"
 cp LICENSE "$APP/Contents/Resources/LICENSE.txt"
-ICONSET="$(mktemp -d)/FontPocket.iconset"
+BUILD_TEMP="$(mktemp -d)"
+trap 'rm -rf "$BUILD_TEMP"' EXIT
+ICONSET="$BUILD_TEMP/FontPocket.iconset"
 mkdir -p "$ICONSET"
 for SIZE in 16 32 128 256 512; do
   sips -Z "$SIZE" Sources/FontPocketMac/Resources/FontPocket-logo.png --out "$ICONSET/icon_${SIZE}x${SIZE}.png" >/dev/null
@@ -31,7 +33,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>CFBundleDisplayName</key><string>Font Pocket</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$VERSION</string>
-<key>CFBundleVersion</key><string>5</string>
+<key>CFBundleVersion</key><string>6</string>
 <key>CFBundleIconFile</key><string>FontPocket.icns</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -58,16 +60,18 @@ else
 fi
 codesign --verify --deep --strict "$APP"
 lipo "$APP/Contents/MacOS/FontPocket" -verify_arch arm64 x86_64
+rm -f "$OUT/FontPocket-macOS-$VERSION-universal.zip"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$OUT/FontPocket-macOS-$VERSION-universal.zip"
 if [[ -n "${NOTARYTOOL_PROFILE:-}" ]]; then
   xcrun notarytool submit "$OUT/FontPocket-macOS-$VERSION-universal.zip" --keychain-profile "$NOTARYTOOL_PROFILE" --wait
   xcrun stapler staple "$APP"
   xcrun stapler validate "$APP"
+  rm -f "$OUT/FontPocket-macOS-$VERSION-universal.zip"
   ditto -c -k --sequesterRsrc --keepParent "$APP" "$OUT/FontPocket-macOS-$VERSION-universal.zip"
 fi
 (cd "$OUT" && shasum -a 256 "FontPocket-macOS-$VERSION-universal.zip" > "FontPocket-macOS-$VERSION-universal.zip.sha256")
-STAGE="$(mktemp -d)"
-trap 'rm -rf "$STAGE"' EXIT
+STAGE="$BUILD_TEMP/DMG"
+mkdir "$STAGE"
 ditto "$APP" "$STAGE/Font Pocket.app"
 ln -s /Applications "$STAGE/Applications"
 cat > "$STAGE/Install.txt" <<'INSTALL'

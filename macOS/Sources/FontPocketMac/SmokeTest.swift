@@ -110,11 +110,11 @@ import FontPocketCore
             model.details=false;try await Task.sleep(nanoseconds:400_000_000)
             model.toolsTab="collections";model.tools=true
             try await Task.sleep(nanoseconds:800_000_000);try await capture("collections-ko.png",output:output)
-            try validateTabs(["메모·태그","모음","중복","버전","전체 견본","검사","백업·업데이트"])
+            try validateTabs(["메모·태그","모음","중복","버전","전체 견본","검사","백업·복원"])
             model.testAppearance = .dark
             try await Task.sleep(nanoseconds:400_000_000);try await capture("collections-dark-ko.png",output:output)
             model.language="en";try await Task.sleep(nanoseconds:300_000_000)
-            try validateTabs(["Notes / tags","Collections","Duplicates","Versions","Catalog","Inspect","Backup / update"])
+            try validateTabs(["Notes / tags","Collections","Duplicates","Versions","Catalog","Inspect","Backup / restore"])
             model.language="ko";model.testAppearance = .light
             model.toolsTab="versions";try await Task.sleep(nanoseconds:400_000_000)
             model.tools=false;try await Task.sleep(nanoseconds:400_000_000)
@@ -122,6 +122,16 @@ import FontPocketCore
             try await Task.sleep(nanoseconds:400_000_000);try await capture("catalog-ko.png",output:output)
             model.tools=false;try await Task.sleep(nanoseconds:400_000_000)
             model.quickSearch=true;try await Task.sleep(nanoseconds:400_000_000);try await capture("quick-search-ko.png",output:output);model.quickSearch=false
+            try await Task.sleep(nanoseconds:400_000_000)
+            model.settings=true
+            try await Task.sleep(nanoseconds:500_000_000)
+            try await capture("settings-ko.png",output:output)
+            model.testAppearance = .dark;model.language="en"
+            try await Task.sleep(nanoseconds:500_000_000)
+            try await capture("settings-dark-en.png",output:output)
+            model.settings=false
+            model.testAppearance = .light;model.language="ko"
+            try await Task.sleep(nanoseconds:400_000_000)
             // Exercise the actual immediate-download UI pipeline and file chooser.
             model.page = .install;model.links="https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-Bold.ttf"
             model.downloadLinks(installAfter:true)

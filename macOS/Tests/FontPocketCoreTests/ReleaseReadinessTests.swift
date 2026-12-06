@@ -93,6 +93,25 @@ final class ReleaseReadinessTests: XCTestCase {
         try await store.mergeRestored(restored)
         let saved=try await store.read();XCTAssertEqual(saved.annotations["font"]?.note,"local edit");XCTAssertNotNil(saved.annotations["new"]);XCTAssertEqual(saved.collections,restored.collections)
     }
+    func testRestorePreservesDisabledVariantAlongsideActiveVersion() async throws {
+        let source=try fixture(),variant=root.appendingPathComponent("alternate.ttf")
+        var bytes=try Data(contentsOf:source);bytes.append(contentsOf:[0,0,0,0]);try bytes.write(to:variant)
+        let sourceRepo=try FontRepository(paths:LibraryPaths(root:root.appendingPathComponent("source"),fonts:root.appendingPathComponent("source-fonts")),registration:ReleaseRegistration())
+        let sourceNotes=try PersonalLibrary(root:root.appendingPathComponent("notes"))
+        let sourceVault=try VersionVault(root:root.appendingPathComponent("vault"))
+        _ = try await sourceRepo.install(source)
+        _ = try await sourceRepo.install(variant,enabled:false)
+        let zip=root.appendingPathComponent("backup.zip")
+        try await EnvironmentBackup.create(repository:sourceRepo,personal:sourceNotes,vault:sourceVault,destination:zip)
+        let restored=try FontRepository(paths:LibraryPaths(root:root.appendingPathComponent("restored"),fonts:root.appendingPathComponent("restored-fonts")),registration:ReleaseRegistration())
+        let restoredNotes=try PersonalLibrary(root:root.appendingPathComponent("restored-notes"))
+        let restoredVault=try VersionVault(root:root.appendingPathComponent("restored-vault"))
+        try await EnvironmentBackup.restore(zip,repository:restored,personal:restoredNotes,vault:restoredVault)
+        let records=try await restored.snapshot()
+        XCTAssertEqual(records.count,2)
+        XCTAssertEqual(records.first(where:{$0.0.enabled})?.0.key,try FontReader.hash(source))
+        XCTAssertEqual(records.first(where:{!$0.0.enabled})?.0.key,try FontReader.hash(variant))
+    }
     func testStopEscalatesWhenSubprocessIgnoresTermination() async throws {
         let task=Task { try await ProcessRunner.run("/bin/sh",["-c","trap '' TERM; while :; do :; done"]) }
         try await Task.sleep(nanoseconds:250_000_000)

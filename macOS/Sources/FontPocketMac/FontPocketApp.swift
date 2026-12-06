@@ -18,6 +18,9 @@ import AppKit
                 .modifier(SmokeAccessibility(model: model))
                 .frame(minWidth: 960, minHeight: 680)
                 .background(WindowHook(delegate: delegate, model: model))
+                .sheet(isPresented:$model.settings) {
+                    SettingsView().environmentObject(model).modifier(SmokeAccessibility(model:model))
+                }
                 .onOpenURL { model.addFiles([$0]) }
                 .task {
                     delegate.model = model
@@ -25,7 +28,7 @@ import AppKit
                     else {
                         model.refresh();delegate.enableSearch(model)
                         if model.automaticUpdates,Date().timeIntervalSince(UserDefaults.standard.object(forKey:"lastUpdateCheck") as? Date ?? .distantPast)>86400{
-                            Task{do{let message=try await MacUpdates.check();UserDefaults.standard.set(Date(),forKey:"lastUpdateCheck");model.record(message)}catch{model.record(error.localizedDescription)}}
+                            Task { await model.checkForUpdates(automatic:true) }
                         }
                     }
                 }
@@ -35,9 +38,11 @@ import AppKit
             CommandGroup(replacing: .newItem) {
                 Button(model.t("폰트 추가…", "Add Fonts…")) { model.openFiles() }.keyboardShortcut("o").disabled(model.busy)
             }
+            CommandGroup(replacing: .appSettings) {
+                Button(model.t("설정…","Settings…")) { model.settings=true }.keyboardShortcut(",")
+            }
             CommandGroup(after:.newItem){Button(model.t("빠른 검색","Quick search")){model.quickSearch=true}.keyboardShortcut("k");Button(model.t("라이브러리 도구","Library tools")){model.tools=true}.keyboardShortcut("l",modifiers:[.command,.shift])}
         }
-        Settings { SettingsView().environmentObject(model).frame(width: 520, height: 520) }
     }
 }
 

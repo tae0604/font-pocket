@@ -49,6 +49,8 @@ struct DownloadRequest: Identifiable { let id = UUID(); let candidates: [Downloa
     @Published var stopping = false
     @Published var taskName = ""
     @Published var updateStatus = ""
+    @Published var settings = false
+    @Published var updateAvailable = false
     @Published var status = ""
     @Published var error: String?
     @Published var activity: [ActivityEntry] = []
@@ -69,6 +71,7 @@ struct DownloadRequest: Identifiable { let id = UUID(); let candidates: [Downloa
     private var workID: UUID?
     private var chooser: CheckedContinuation<[DownloadCandidate], Never>?
     private var pendingFiles: [URL] = []
+    private var refreshPending = false
 
     init() throws {
         language = UserDefaults.standard.string(forKey: "language") ?? (Locale.preferredLanguages.first?.hasPrefix("ko") == true ? "ko" : "en")
@@ -126,6 +129,7 @@ struct DownloadRequest: Identifiable { let id = UUID(); let candidates: [Downloa
                 workID=nil;workProgress=nil;stopping=false
                 busy = false; taskName = ""; job = nil
                 if !pendingFiles.isEmpty { let files = pendingFiles; pendingFiles = []; addFiles(files) }
+                else if refreshPending { refreshPending=false;refresh() }
             }
             do { try await action() }
             catch is CancellationError { record(t("작업을 중지했습니다.", "Task stopped.")) }
@@ -136,13 +140,17 @@ struct DownloadRequest: Identifiable { let id = UUID(); let candidates: [Downloa
     func cancel() {
         stopping=true
         pendingFiles = []
+        refreshPending=false
         finishChoices([])
         job?.cancel()
         status = t("현재 파일 처리를 정리하는 중…", "Finishing the current file operation…")
     }
     func cancelAndWait() async { let running = job; cancel(); await running?.value }
     func cleanup() { try? FileManager.default.removeItem(at: workspace) }
-    func refresh() { perform(t("폰트 목록 읽는 중…", "Reading fonts…")) { try await self.reload() } }
+    func refresh() {
+        if busy { refreshPending=true; return }
+        perform(t("폰트 목록 읽는 중…", "Reading fonts…")) { try await self.reload() }
+    }
     private func reload() async throws {
         personal = try await personalStore.read()
         if let legacy=UserDefaults.standard.stringArray(forKey:"favorites"),!legacy.isEmpty{
@@ -175,10 +183,8 @@ struct DownloadRequest: Identifiable { let id = UUID(); let candidates: [Downloa
         let added = imported.filter { !known.contains($0.id) }
         queue += added
         // Prefer one file format for a PostScript name, avoiding duplicate TTF/OTF installation.
-        var names = Set(queue.filter { checked.contains($0.id) }.map(\.postScript))
-        for face in added.sorted(by: { ($0.format == "TTF" ? 0 : 1) < ($1.format == "TTF" ? 0 : 1) }) {
-            if preferredImport(face),names.insert(face.postScript).inserted { checked.insert(face.id) }
-        }
+        let additions=preferredChecks(in:added,preserving:checked)
+        checked.formUnion(additions)
         if queueSelection.isEmpty, let first = queue.first { queueSelection = [first.id] }
         record(t("폰트 \(added.count)개를 대기열에 추가했습니다.", "Added \(added.count) fonts to the queue."))
         if !report.failures.isEmpty {
@@ -192,7 +198,24 @@ struct DownloadRequest: Identifiable { let id = UUID(); let candidates: [Downloa
         else if importFormat != "ALL" && face.format != importFormat{return false}
         return importKind == "all" || (importKind == "variable" ? face.isVariable:!face.isVariable)
     }
-    func applyImportPreferences(){checked=Set(queue.filter{preferredImport($0)}.map(\.id))}
+    func applyImportPreferences(){checked=preferredChecks(in:queue)}
+    private func preferredChecks(in faces:[FontFace], preserving current:Set<String> = []) -> Set<String> {
+        let byFile=Dictionary(grouping:faces,by:\.file)
+        let files=byFile.keys.sorted { a,b in
+            let aTTF=a.pathExtension.lowercased()=="ttf", bTTF=b.pathExtension.lowercased()=="ttf"
+            return aTTF == bTTF ? a.path<b.path : aTTF
+        }
+        var names=Set(queue.filter { current.contains($0.id) }.map(\.postScript))
+        var selected=Set<String>()
+        for file in files {
+            guard let group=byFile[file],group.contains(where:preferredImport) else { continue }
+            let styles=Set(group.map(\.postScript))
+            guard names.isDisjoint(with:styles) else { continue }
+            names.formUnion(styles)
+            selected.formUnion(group.map(\.id))
+        }
+        return selected
+    }
     func checkQueue(_ face: FontFace, checked value: Bool) {
         let ids=Set(queue.filter { $0.file == face.file }.map(\.id))
         if value { checked.formUnion(ids) } else { checked.subtract(ids) }
@@ -211,33 +234,40 @@ struct DownloadRequest: Identifiable { let id = UUID(); let candidates: [Downloa
     func queueContextSelection(_ ids: Set<String>) { queueSelection=ids }
     func downloadLinks(installAfter:Bool=false) {
         let lines = links.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.map { $0.contains("://") ? $0 : "https://"+$0 }
-        guard !lines.isEmpty, lines.count <= 30, lines.allSatisfy({ URL(string: $0)?.scheme?.lowercased() == "https" }) else {
+        let addresses=lines.compactMap { URL(string:$0) }.filter { $0.scheme?.lowercased()=="https" && $0.host?.isEmpty==false && $0.user==nil && $0.password==nil }
+        guard !lines.isEmpty, lines.count <= 30, addresses.count==lines.count else {
             error = t("HTTPS 주소를 한 줄에 하나씩, 최대 30개 입력하세요.", "Enter up to 30 HTTPS addresses, one per line."); return
         }
         perform(t("폰트 다운로드 중…", "Downloading fonts…")) {
             var failures: [String] = []
-            var seen = Set<String>()
+            var seen = Set<URL>()
             var installIDs=Set<String>()
-            for line in lines where seen.insert(line).inserted {
+            for url in addresses where seen.insert(url).inserted {
                 try Task.checkCancellation()
-                guard let url = URL(string: line) else { continue }
                 self.status = self.t("다운로드 파일 찾는 중 · ", "Finding downloads · ") + (url.host ?? "")
                 do {
                     let choices = try await self.resolveDownloads(url)
                     guard !choices.isEmpty else { throw PocketError("No desktop font files were found.") }
                     let selected = await self.choose(choices)
                     try Task.checkCancellation()
-                    for choice in selected {
+                    for choice in Set(selected).sorted(by:{$0.name<$1.name}) {
+                        try Task.checkCancellation()
                         self.status = self.t("다운로드 중 · ", "Downloading · ") + choice.name
-                        let file = try await FontDownloads.download(choice, into: self.workspace.appendingPathComponent("Downloads"))
-                        let imported=try await self.importIntoQueue([file])
-                        installIDs.formUnion(self.checked.intersection(Set(imported.map(\.id))))
+                        do {
+                            let file = try await FontDownloads.download(choice, into: self.workspace.appendingPathComponent("Downloads"))
+                            let imported=try await self.importIntoQueue([file])
+                            installIDs.formUnion(self.checked.intersection(Set(imported.map(\.id))))
+                        } catch is CancellationError { throw CancellationError() }
+                        catch { failures.append("\(choice.name): \(error.localizedDescription)") }
                     }
                 } catch is CancellationError { throw CancellationError() }
-                catch { failures.append("\(url.host ?? line): \(error.localizedDescription)"); self.record(failures.last!) }
+                catch { failures.append("\(url.host ?? url.absoluteString): \(error.localizedDescription)") }
             }
             if installAfter && !installIDs.isEmpty { try await self.installFonts(self.queue.filter { installIDs.contains($0.id) }) }
             if !failures.isEmpty { throw PocketError(failures.joined(separator: "\n")) }
+            if installAfter && installIDs.isEmpty {
+                self.record(self.t("설치 옵션에 맞는 파일이 없습니다. 설치 대기열에서 파일을 확인하세요.", "No downloads matched the install options. Review the installation queue."))
+            }
             if !installAfter { self.record(self.t("다운로드 완료 · 설치할 폰트를 선택하세요.", "Downloads complete · choose fonts to install.")) }
         }
     }

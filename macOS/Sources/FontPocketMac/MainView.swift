@@ -7,7 +7,6 @@ private let brand = Color(red: 43/255, green: 96/255, blue: 163/255)
 
 struct MainView: View {
     @EnvironmentObject var model: AppModel
-    @State private var showSettings = false
     @State private var showComparison = false
     var body: some View {
         NavigationSplitView {
@@ -23,10 +22,10 @@ struct MainView: View {
             }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
                 .navigationTitle(title(model.page))
                 .toolbar { nativeToolbar }
+                .onChange(of: model.showSystem) { _ in model.refresh() }
         }
         .navigationSplitViewStyle(.balanced)
         .tint(brand)
-        .sheet(isPresented: $showSettings) { SettingsView().environmentObject(model).frame(width: 520, height: 520) }
         .sheet(isPresented: $model.details) { if let face = model.preview { DetailsView(face: face).environmentObject(model) } }
         .sheet(isPresented: $showComparison) { ComparisonView(faces: Array(model.selectedFonts.prefix(12))).environmentObject(model) }
         .sheet(isPresented:$model.quickSearch){QuickSearchView().environmentObject(model)}
@@ -60,10 +59,10 @@ struct MainView: View {
             }
             .listStyle(.sidebar)
             Spacer()
-            Button { showSettings = true } label: {
+            Button { model.settings = true } label: {
                 Label(model.t("설정", "Settings"), systemImage: "gearshape").frame(maxWidth: .infinity, alignment: .leading)
             }.buttonStyle(.plain).padding(.horizontal, 20).padding(.vertical, 12)
-            Text("macOS 0.3.0").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20).padding(.bottom, 18)
+            Text("macOS \(MacUpdates.currentVersion)").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20).padding(.bottom, 18)
         }
     }
     private func title(_ page: Page) -> String {
@@ -112,6 +111,12 @@ struct MainView: View {
                 TableColumn(model.t("상태", "Status")) { face in Text(state(face)).foregroundStyle(.secondary) }.width(min: 90, ideal: 140)
                 TableColumn(model.t("크기", "Size")) { face in Text(ByteCountFormatter.string(fromByteCount: face.bytes, countStyle: .file)).foregroundStyle(.secondary) }.width(80)
             }
+            .overlay {
+                if model.visibleFonts.isEmpty && !model.busy {
+                    Text(model.t("표시할 폰트가 없습니다.", "No fonts to display."))
+                        .foregroundStyle(.secondary).allowsHitTesting(false)
+                }
+            }
             .contextMenu(forSelectionType: String.self) { ids in
                 FontContextMenu(ids: ids, compare: { showComparison=true })
             } primaryAction: { ids in
@@ -138,7 +143,6 @@ struct MainView: View {
         switch face.state { case .enabled: return model.t("사용 중", "In use"); case .disabled: return model.t("사용 중지", "Disabled")
         case .external: return face.canAdopt ? model.t("설치됨 · 사용자 폰트","Installed · user font"):model.t("설치됨 · 읽기 전용", "Installed · read-only"); case .available: return model.t("설치 대기", "Queued") }
     }
-    private var actions: some View { Menu(model.t("관리", "Manage")) { contextActions }.disabled(model.selection.isEmpty || model.busy) }
     @ToolbarContentBuilder private var nativeToolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             if model.page == .manager || model.page == .backup {
@@ -158,7 +162,6 @@ struct MainView: View {
                     Divider()
                     Button(model.t("필터 초기화", "Reset filters")) { model.resetFilters() }
                 } label: { Label(model.t("필터", "Filters"), systemImage: "line.3.horizontal.decrease") }
-                .onChange(of: model.showSystem) { _ in model.refresh() }
                 Menu { contextActions } label: { Label(model.t("관리", "Manage"), systemImage: "ellipsis") }.disabled(model.busy)
             }
             Button { model.page = .install; model.openFiles() } label: { Label(model.t("폰트 추가", "Add fonts"), systemImage: "plus") }.disabled(model.busy)
